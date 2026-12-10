@@ -171,8 +171,10 @@ function boardLines(ride) {
   // Boarding guidance (user decision 2026-11-23): recommend, as
   // 'オススメ：{car}号車{door}番ドア付近', a free-space car near the
   // elevator at the ride's alighting station, chosen in this order:
-  // (1) any space car within two cars of an elevator-near car, closest
-  // first, regardless of share (near enough to be worth the gamble);
+  // (1) among space cars within three cars of an elevator-near car,
+  // the closest car from the best share tier present (tiers: every
+  // train / at least 80% / at least half / below half; the range was
+  // widened from two cars and the tiering added on 2026-12-10);
   // (2) else the closest space car whose formation share is at least
   // half; (3) else the elevator-near car itself -- the same fallback
   // used when no space is confirmed or the layout is unconfirmed.
@@ -241,7 +243,13 @@ function boardLines(ride) {
   }));
   // closest first; ties go to the higher share, then the lower car number
   const pick = list => list.sort((a, b) => a.dist - b.dist || b.share - a.share || a.car - b.car)[0] || null;
-  const best = pick(scored.filter(x => x.dist <= 2)) || pick(scored.filter(x => x.share >= 0.5));
+  // Within three cars of the elevator, certainty beats closeness
+  // (user decision 2026-12-10): take the closest car from the best
+  // share tier present among the near candidates.
+  const tierOf = s => (s >= 1 ? 0 : s >= 0.8 ? 1 : s >= 0.5 ? 2 : 3);
+  const near = scored.filter(x => x.dist <= 3)
+    .sort((a, b) => tierOf(a.share) - tierOf(b.share) || a.dist - b.dist || b.share - a.share || a.car - b.car);
+  const best = near[0] || pick(scored.filter(x => x.share >= 0.5));
   if (!best) return fallback; // no qualifying space car: stay at the elevator car
   const chosen = best.car;
   let carPhrase = chosen + '号車';
