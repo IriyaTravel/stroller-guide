@@ -19,17 +19,17 @@
 </head><body>
 <h1 class="signband"><span>ベビーカー乗り換え案内</span><span class="band-nav"><a href="index.html">トップへ</a><button type="button" class="band-contact" onclick="document.getElementById('contactModal').classList.add('open')">問い合わせ</button></span></h1>
 <div id="continue" class="choices"></div>
-<h2 class="searchhead">駅名で探す<span>（ひらがな・カタカナ・漢字）</span></h2>
+<h2>路線から探す</h2>
+<ul class="rows"><li><a href="shutoken/index.html">首都圏の路線一覧</a></li></ul>
+<h2 class="searchhead">乗車駅名で探す<span>（ひらがな・カタカナ・漢字）</span></h2>
 <input id="q" placeholder="例: 豊洲 / とよす">
 <div id="choices" class="choices"></div>
-
 <h2>ヤフー乗換案内のルートを貼り付け</h2>
 <p><span style="white-space:nowrap">①ヤフー乗換案内でルートを表示</span>　<span style="white-space:nowrap">②共有でテキストをコピー</span>　<span style="white-space:nowrap">③貼り付け</span></p>
 <textarea id="yq" rows="6" placeholder="ここに貼り付け"></textarea>
 <button id="ygo" type="button">読み込む</button>
 <div id="yres"></div>
-<h2>路線から探す</h2>
-<ul class="rows"><li><a href="shutoken/index.html">首都圏の路線一覧</a></li></ul>
+
 <script>
 let savedLast = null;
 try { savedLast = JSON.parse(localStorage.getItem('stroller-last-route') || 'null'); } catch (e) {}
