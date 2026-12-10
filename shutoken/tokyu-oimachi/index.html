@@ -163,7 +163,7 @@ function alightLines(lid, code, from) {
   const info = alightInfo(lid, code, from);
   if (!info || info.car == null) return null;
   const label = DATA.all[lid].tlabel + (info.dir ? '・' + info.dir : '');
-  const body = 'エレベーターは' + info.car + (info.chk ? '（確認中）' : '');
+  const body = 'エレベーターは' + info.car;
   return '降車時：' + label + '<br>　' + body;
 }
 const KEISEI_BASIS = new Set(['keisei-oshiage', 'keisei-honsen', 'hokuso', 'narita-sky-access', 'shibayama']);
@@ -201,8 +201,8 @@ function boardLines(ride) {
     mainCar = info.mainCar != null ? N + 1 - info.mainCar : (eCars.length ? eCars[0] : null);
   }
   const fallback = crossBasis
-    ? head + (mainCar != null ? mainCar + '号車付近' : info.car) + (info.chk ? '（確認中）' : '')
-    : head + info.car + (info.chk ? '（確認中）' : '');
+    ? head + (mainCar != null ? mainCar + '号車付近' : info.car)
+    : head + info.car;
   if (!fleets) return fallback;
   const known = fleets.filter(v => v.space !== 'unknown');
   const total = known.reduce((a, v) => a + v.w, 0);
@@ -259,7 +259,7 @@ function boardLines(ride) {
     const door = [...dm.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
     carPhrase += door + '番ドア';
   }
-  return head + carPhrase + '付近' + (info.chk ? '（確認中）' : '');
+  return head + carPhrase + '付近';
 }
 function spaceHtml(ride) {
   // label on its own line; rate groups follow as a bullet list, one line
