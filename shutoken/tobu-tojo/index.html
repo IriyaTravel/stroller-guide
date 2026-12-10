@@ -155,15 +155,18 @@ function alightInfo(lid, code, from) {
   (p.elevator_near_car_by_formation || []).forEach(x => { if (x.car != null && !eCars.includes(x.car)) eCars.push(x.car); });
   return { dir: p.direction_label, car: carText(p), chk: p.verification === 'single_source', mainCar: p.elevator_near_car, eCars };
 }
-function alightLines(lid, code, from) {
+function alightLines(lid, code, from, onlyCar) {
   // When the elevator-near car at the alighting station is unknown, the
   // 降車時 line is omitted entirely (user decision 2026-11-23, unified
   // with the 乗車時 line). A transfer best-elevator note, when present,
-  // is separate information and is still shown by the caller.
+  // is separate information and is still shown by the caller -- except
+  // when the caller passes onlyCar: the best elevator for the onward
+  // line is settled, so the line names that car alone and the caller
+  // drops the now-redundant note (user request 2026-12-10).
   const info = alightInfo(lid, code, from);
   if (!info || info.car == null) return null;
   const label = DATA.all[lid].tlabel + (info.dir ? '・' + info.dir : '');
-  const body = 'エレベーターは' + info.car;
+  const body = 'エレベーターは' + (onlyCar != null ? onlyCar + '号車付近' : info.car);
   return '降車時：' + label + '<br>　' + body;
 }
 const KEISEI_BASIS = new Set(['keisei-oshiage', 'keisei-honsen', 'hokuso', 'narita-sky-access', 'shibayama']);
@@ -520,7 +523,7 @@ function exitHtml(st) {
     const lc = DATA.all[first.lid].color || '#1c1a16';
     const bl = boardLines(ride);
     const sp = spaceHtml(ride);
-    sum += '<p class="lineband" style="border-left-color:' + lc + '">↓ ' + DATA.all[first.lid].tlabel + thruNote + '</p>'
+    sum += '<p class="lineband" style="border-left-color:' + lc + '">' + DATA.all[first.lid].tlabel + thruNote + '</p>'
       + ((bl || boardNote) ? '<p class="board">' + (bl || '') + boardNote + '</p>' : '')
       + (sp ? '<p class="spc">' + sp + '</p>' : '');
     if (ri < rides.length - 1) {
@@ -544,11 +547,26 @@ function exitHtml(st) {
         }
       }
       let alightNote = '';
+      let xc1 = null;
       if (sameName) {
-        const xc1 = xferCar(last.lid, last.to, last.from, nextFirst.lid);
+        xc1 = xferCar(last.lid, last.to, last.from, nextFirst.lid);
         if (xc1 != null) alightNote = '<br>　（' + DATA.all[nextFirst.lid].tlabel + 'への乗り換えは' + xc1 + '号車付近のエレベーター）';
       }
-      const al = alightLines(last.lid, last.to, last.from);
+      // When the best elevator for the onward line is settled and is
+      // one of this platform's elevator-near cars, the rider only uses
+      // that one elevator: narrow the 降車時 line to that car alone and
+      // drop the note (user request 2026-12-10). If the best car does
+      // not match any of this platform's cars (the xfer and network
+      // data disagree), fall back to the full line plus the note.
+      let al = null;
+      if (xc1 != null) {
+        const ainfo = alightInfo(last.lid, last.to, last.from);
+        if (ainfo && ainfo.car != null && ainfo.eCars.includes(xc1)) {
+          al = alightLines(last.lid, last.to, last.from, xc1);
+          alightNote = '';
+        }
+      }
+      if (al == null) al = alightLines(last.lid, last.to, last.from);
       // alightNote starts with '<br>'; when the 降車時 line is omitted,
       // drop that leading break so the note sits directly under the
       // station name instead of leaving a blank line.
