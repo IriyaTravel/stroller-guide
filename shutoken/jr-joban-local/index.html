@@ -181,12 +181,13 @@ function alightLines(lid, code, from, onlyCar) {
 // from the main-line group mirrored the elevator cars wrongly.
 const KEISEI_BASIS = new Set(['keisei-oshiage', 'keisei-honsen', 'hokuso', 'narita-sky-access', 'shibayama', 'keisei-chiba', 'keisei-chihara', 'keisei-higashi-narita', 'keisei-kanamachi']);
 function boardTrack(lid, code, target) {
-  // The track number at the boarding station for the direction of
-  // travel, only when the data pins it to exactly one track: gather
-  // the platform records for that direction (mirroring platIn's
-  // direction matching) and union their track_numbers. Several
-  // records with differing numbers, several numbers on one record, or
-  // no track data at all -> null (no track is shown; never guess).
+  // The track(s) at the boarding station for the direction of travel:
+  // gather the platform records for that direction (mirroring platIn's
+  // direction matching) and union their track_numbers. All candidates
+  // are listed in ascending order ('2、3、4、5、8、9番線'); only when
+  // there is no track data at all -> null (no track is shown; never
+  // guess). (Until 2026-12-10 only a uniquely determined track was
+  // shown; user decision 2026-12-10 lists every candidate.)
   const sts = stationsOf(lid);
   const s = sts.find(x => x.code === code);
   if (!s) return null;
@@ -206,7 +207,8 @@ function boardTrack(lid, code, target) {
   if (!plats.length && s.platforms.length === 1) plats = s.platforms;
   const nums = new Set();
   plats.forEach(pl => (pl.track_numbers || []).forEach(t => nums.add(t)));
-  return nums.size === 1 ? [...nums][0] : null;
+  if (!nums.size) return null;
+  return [...nums].sort((a, b) => Number(a) - Number(b)).join('、') + '番線';
 }
 function boardLines(ride) {
   // Boarding guidance (user decision 2026-11-23): recommend a
@@ -226,15 +228,16 @@ function boardLines(ride) {
   if (!info || info.car == null) return null;
   const label = DATA.all[first.lid].tlabel + (info.dir ? '・' + info.dir : '');
   // Two-line form (user decision 2026-12-10): line 1 is the train --
-  // '電車：{track}番線（{label}）' with the track bolded when the
-  // boarding platform's track is uniquely determined in the data,
-  // else '電車：{label}' with no parentheses. Line 2 is the car --
+  // '電車：{tracks}（{label}）' with the track phrase bolded (all
+  // candidate tracks listed, e.g. '2、3、4、5、8、9番線'), else
+  // '電車：{label}' with no parentheses when there is no track data.
+  // Line 2 is the car --
   // '号車：{car}' with the car phrase bolded, then 'がオススメ' in
   // normal weight; no '付近' when a door is known (the door pins the
   // position).
   const track = boardTrack(first.lid, first.from, first.to);
   const head = (track != null
-    ? '電車：<strong>' + track + '番線</strong>（' + label + '）'
+    ? '電車：<strong>' + track + '</strong>（' + label + '）'
     : '電車：' + label) + '<br>';
   const rec = t => '号車：<strong>' + t + '</strong>がオススメ';
   const fleets = rideFleets(ride.segs);
