@@ -1,0 +1,116 @@
+// Cloudflare Pages Function: GET /api/yahoo-route?url=<yahoo transit url>
+//
+// Fetches a Yahoo! Transit result page (or a yahoo.jp short URL that
+// redirects to one) on the server side, extracts the route blocks from
+// the page's __NEXT_DATA__ JSON and returns them in the same
+// {stops, legs} shape the client-side Yahoo import parser consumes.
+// Only Yahoo hosts are fetched, and the final (post-redirect) host must
+// be transit.yahoo.co.jp.
+const ALLOWED_HOSTS = new Set([
+  'yahoo.jp',
+  'approach.yahoo.co.jp',
+  'transit.yahoo.co.jp',
+]);
+const FETCH_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+  '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+function jsonResponse(status, obj) {
+  return new Response(JSON.stringify(obj), {
+    status: status,
+    headers: { 'content-type': 'application/json; charset=utf-8' },
+  });
+}
+
+export async function onRequestGet(context) {
+  const reqUrl = new URL(context.request.url);
+  const target = reqUrl.searchParams.get('url');
+  if (!target) return jsonResponse(400, { error: 'url parameter required' });
+
+  let u;
+  try {
+    u = new URL(target);
+  } catch (e) {
+    return jsonResponse(400, { error: 'invalid url' });
+  }
+  if (u.protocol !== 'https:' || !ALLOWED_HOSTS.has(u.hostname)) {
+    return jsonResponse(400, { error: 'url not allowed' });
+  }
+
+  let resp;
+  try {
+    resp = await fetch(u.toString(), {
+      headers: {
+        'User-Agent': FETCH_UA,
+        'Accept-Language': 'ja',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+      redirect: 'follow',
+    });
+  } catch (e) {
+    return jsonResponse(502, { error: 'fetch failed' });
+  }
+  if (!resp.ok) return jsonResponse(502, { error: 'upstream status ' + resp.status });
+
+  let finalHost = '';
+  try {
+    finalHost = new URL(resp.url).hostname;
+  } catch (e) {
+    /* resp.url is always absolute in Workers */
+  }
+  if (finalHost !== 'transit.yahoo.co.jp') {
+    return jsonResponse(422, { error: 'not a transit result page' });
+  }
+
+  const html = await resp.text();
+  const m = html.match(
+    /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/
+  );
+  if (!m) return jsonResponse(422, { error: 'route data not found' });
+
+  let data;
+  try {
+    data = JSON.parse(m[1]);
+  } catch (e) {
+    return jsonResponse(422, { error: 'route data parse failed' });
+  }
+  const pageProps =
+    data && data.props && data.props.pageProps ? data.props.pageProps : {};
+  const navi = pageProps.naviSearchParam || {};
+  const featureList = Array.isArray(navi.featureInfoList)
+    ? navi.featureInfoList
+    : [];
+  if (!featureList.length) return jsonResponse(422, { error: 'no routes' });
+
+  const routes = [];
+  for (let i = 0; i < featureList.length; i++) {
+    const edges = (featureList[i].edgeInfoList || []).filter(
+      (e) => e && e.stationName
+    );
+    if (edges.length < 2) continue;
+    const stops = edges.map((e) => ({ name: e.stationName, kind: 'station' }));
+    const legs = [];
+    for (let j = 0; j < edges.length - 1; j++) {
+      let name =
+        edges[j].railNameExcludingDestination || edges[j].railName || '';
+      // Fallback when only the destination-attached name is present
+      // (e.g. ＪＲ横須賀線・津田沼行 -> ＪＲ横須賀線).
+      if (!edges[j].railNameExcludingDestination) {
+        name = name.replace(/・[^・]*行$/, '');
+      }
+      name = name.trim();
+      if (name === '徒歩') legs.push({ walk: true });
+      else if (name) legs.push({ name: name });
+      else legs.push({});
+    }
+    routes.push({ no: String(i + 1), stops: stops, legs: legs });
+  }
+  if (!routes.length) return jsonResponse(422, { error: 'no routes' });
+
+  return new Response(JSON.stringify({ routes: routes }), {
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'public, max-age=600',
+    },
+  });
+}

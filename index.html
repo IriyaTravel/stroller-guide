@@ -26,7 +26,7 @@
 <div id="choices" class="choices"></div>
 <h2>ヤフー乗換案内のルートを貼り付け</h2>
 <p>アプリ版　<span style="white-space:nowrap">①ルートを表示</span>　<span style="white-space:nowrap">②LINE・メールで送るをクリック</span>　<span style="white-space:nowrap">③クリップボードにコピー</span>　<span style="white-space:nowrap">④貼り付け</span></p>
-<p>ブラウザ版　<span style="white-space:nowrap">①ルートを表示</span>　<span style="white-space:nowrap">②ルートをコピー（ページ全体でも可）</span>　<span style="white-space:nowrap">③貼り付け</span></p>
+<p>ブラウザ版　<span style="white-space:nowrap">①ルートを表示</span>　<span style="white-space:nowrap">②「ルートを共有」からURLをコピー</span>　<span style="white-space:nowrap">③貼り付け</span></p>
 <textarea id="yq" rows="6" placeholder="ここに貼り付け"></textarea>
 <button id="ygo" type="button">読み込む</button>
 <div id="yres"></div>
@@ -85,6 +85,16 @@ Object.keys(ILINES).forEach(lid => {
     (BYNAME[st[2]] = BYNAME[st[2]] || []).push({ lid: lid, code: st[0], sid: st[1] });
   });
 });
+// Yahoo writes some station names with ケ where the dataset uses ヶ
+// (新百合ケ丘 vs 新百合ヶ丘, 霞ケ関 vs 霞ヶ関); try both spellings.
+function byName(name) {
+  if (BYNAME[name]) return BYNAME[name];
+  const v1 = name.replace(/ケ/g, 'ヶ');
+  if (v1 !== name && BYNAME[v1]) return BYNAME[v1];
+  const v2 = name.replace(/ヶ/g, 'ケ');
+  if (v2 !== name && BYNAME[v2]) return BYNAME[v2];
+  return [];
+}
 const IADJ = {}, SID2CODE = {};
 Object.keys(ILINES).forEach(lid => {
   const adj = {}, m = {};
@@ -239,7 +249,7 @@ function parseYahooWeb(text) {
 }
 function walkOnlyOf(parsed) {
   if (parsed.stops.length !== 2 || !parsed.legs.length || !parsed.legs[0].walk) return null;
-  const a = BYNAME[parsed.stops[0].name] || [], b = BYNAME[parsed.stops[1].name] || [];
+  const a = byName(parsed.stops[0].name), b = byName(parsed.stops[1].name);
   for (const x of a) for (const y of b) {
     if (!isWalkPair(x.sid, y.sid)) continue;
     const lid = Object.keys(ILINES).find(l => ILINES[l].stations.some(st => st[1] === y.sid));
@@ -285,7 +295,7 @@ function connectedOn(lid, a, b) {
 }
 function resolveSingle(ride, prevLid) {
   const a = ride.stops[0], b = ride.stops[ride.stops.length - 1];
-  const candA = BYNAME[a.name] || [], candB = BYNAME[b.name] || [];
+  const candA = byName(a.name), candB = byName(b.name);
   const hint = aliasLids(ride.hints[0] || '');
   const byLid = {};
   candA.forEach(x => candB.forEach(y => {
@@ -298,7 +308,7 @@ function resolveSingle(ride, prevLid) {
 }
 function resolveMulti(ride, prevLid) {
   const a = ride.stops[0], b = ride.stops[ride.stops.length - 1];
-  const candA = BYNAME[a.name] || [], candB = BYNAME[b.name] || [];
+  const candA = byName(a.name), candB = byName(b.name);
   if (!candA.length || !candB.length) return null;
   const endSids = new Set(candB.map(y => y.sid));
   const hint = new Set();
@@ -428,9 +438,38 @@ function wireYahoo(box) {
     };
   });
 }
+function yahooUrlOf(text) {
+  const m = (text || '').match(/https?:\/\/[^\s<>"'）」]+/);
+  if (!m) return null;
+  const cand = m[0].replace(/[^!-~]+$/, '');
+  try {
+    const u = new URL(cand);
+    if (u.hostname === 'yahoo.jp' || u.hostname === 'approach.yahoo.co.jp' || u.hostname === 'transit.yahoo.co.jp') return cand;
+  } catch (e) {}
+  return null;
+}
 document.getElementById('ygo').onclick = () => {
   const text = document.getElementById('yq').value;
   const box = document.getElementById('yres');
+  const yurl = yahooUrlOf(text);
+  if (yurl) {
+    YSTATE = null;
+    box.innerHTML = '<p>URLからルートを読み込んでいます…</p>';
+    fetch('api/yahoo-route?url=' + encodeURIComponent(yurl)).then(r => {
+      if (!r.ok) throw new Error('fetch');
+      return r.json();
+    }).then(data => {
+      const blocks = (data.routes || []).map(resolveBlock)
+        .filter(b => b.rides.length || b.unresolved.length || b.walkOnly);
+      if (!blocks.length) throw new Error('empty');
+      YSTATE = { blocks: blocks, bpick: 0 };
+      renderYahoo();
+    }).catch(() => {
+      YSTATE = null;
+      box.innerHTML = '<p>URLからは読み込めませんでした。ルートのページのテキストをコピーして貼り付けても取り込めます。</p>';
+    });
+    return;
+  }
   const app = parseYahoo(text);
   let blocks = null;
   if (app.stops.length >= 2) blocks = [resolveBlock(app)];
