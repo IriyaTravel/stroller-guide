@@ -488,6 +488,22 @@ function yahooUrlOf(text) {
   } catch (e) {}
   return null;
 }
+function importFromText(text, box, failMsg) {
+  const app = parseYahoo(text);
+  let blocks = null;
+  if (app.stops.length >= 2) blocks = [resolveBlock(app)];
+  else {
+    const web = parseYahooWeb(text);
+    if (web.length) blocks = web.map(resolveBlock);
+  }
+  if (!blocks) {
+    YSTATE = null;
+    box.innerHTML = '<p>' + failMsg + '</p>';
+    return;
+  }
+  YSTATE = { blocks: blocks, bpick: 0 };
+  renderYahoo();
+}
 document.getElementById('ygo').onclick = () => {
   const text = document.getElementById('yq').value;
   const box = document.getElementById('yres');
@@ -505,25 +521,11 @@ document.getElementById('ygo').onclick = () => {
       YSTATE = { blocks: blocks, bpick: 0 };
       renderYahoo();
     }).catch(() => {
-      YSTATE = null;
-      box.innerHTML = '<p>URLからは読み込めませんでした。ルートのページのテキストをコピーして貼り付けても取り込めます。</p>';
+      importFromText(text, box, 'URLからは読み込めませんでした。ルートのページのテキストをコピーして貼り付けても取り込めます。');
     });
     return;
   }
-  const app = parseYahoo(text);
-  let blocks = null;
-  if (app.stops.length >= 2) blocks = [resolveBlock(app)];
-  else {
-    const web = parseYahooWeb(text);
-    if (web.length) blocks = web.map(resolveBlock);
-  }
-  if (!blocks) {
-    YSTATE = null;
-    box.innerHTML = '<p>読み取れませんでした。</p>';
-    return;
-  }
-  YSTATE = { blocks: blocks, bpick: 0 };
-  renderYahoo();
+  importFromText(text, box, '読み取れませんでした。');
 };
 
 </script>
