@@ -22,6 +22,20 @@ function jsonResponse(status, obj) {
   });
 }
 
+// Yahoo appends disambiguation suffixes to some station names
+// (橋本(神奈川県), 海老名(相鉄・小田急), 空港第２ビル(鉄道)) and uses
+// full-width digits (羽田空港第３ターミナル). The dataset uses the plain
+// names with half-width digits, so normalize before handing over.
+function normStationName(name) {
+  return name
+    .replace(/[０-９Ａ-Ｚａ-ｚ]/g, (c) =>
+      String.fromCharCode(c.charCodeAt(0) - 0xfee0)
+    )
+    .replace(/（[^）]*）\s*$/, '')
+    .replace(/\([^)]*\)\s*$/, '')
+    .trim();
+}
+
 export async function onRequestGet(context) {
   const reqUrl = new URL(context.request.url);
   const target = reqUrl.searchParams.get('url');
@@ -35,6 +49,21 @@ export async function onRequestGet(context) {
   }
   if (u.protocol !== 'https:' || !ALLOWED_HOSTS.has(u.hostname)) {
     return jsonResponse(400, { error: 'url not allowed' });
+  }
+  // An approach.yahoo.co.jp/r/<code> link without a src parameter is a
+  // fixed campaign link that lands on an unrelated route; only follow it
+  // when src names the actual target (which the share flow always sets).
+  if (u.hostname === 'approach.yahoo.co.jp') {
+    const src = u.searchParams.get('src');
+    if (!src) return jsonResponse(400, { error: 'url not allowed' });
+    try {
+      u = new URL(src);
+    } catch (e) {
+      return jsonResponse(400, { error: 'invalid url' });
+    }
+    if (u.protocol !== 'https:' || !ALLOWED_HOSTS.has(u.hostname)) {
+      return jsonResponse(400, { error: 'url not allowed' });
+    }
   }
 
   let resp;
@@ -88,7 +117,10 @@ export async function onRequestGet(context) {
       (e) => e && e.stationName
     );
     if (edges.length < 2) continue;
-    const stops = edges.map((e) => ({ name: e.stationName, kind: 'station' }));
+    const stops = edges.map((e) => ({
+      name: normStationName(e.stationName),
+      kind: 'station',
+    }));
     const legs = [];
     for (let j = 0; j < edges.length - 1; j++) {
       let name =

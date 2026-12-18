@@ -86,13 +86,15 @@ Object.keys(ILINES).forEach(lid => {
   });
 });
 // Yahoo writes some station names with ケ where the dataset uses ヶ
-// (新百合ケ丘 vs 新百合ヶ丘, 霞ケ関 vs 霞ヶ関); try both spellings.
+// (新百合ケ丘 vs 新百合ヶ丘, 霞ケ関 vs 霞ヶ関), and appends disambiguation
+// suffixes (橋本(神奈川県), 海老名(相鉄・小田急)); normalize before lookup.
 function byName(name) {
-  if (BYNAME[name]) return BYNAME[name];
-  const v1 = name.replace(/ケ/g, 'ヶ');
-  if (v1 !== name && BYNAME[v1]) return BYNAME[v1];
-  const v2 = name.replace(/ヶ/g, 'ケ');
-  if (v2 !== name && BYNAME[v2]) return BYNAME[v2];
+  const base = yNorm(name || '').replace(/（[^）]*）$/, '').replace(/\([^)]*\)$/, '').trim();
+  if (BYNAME[base]) return BYNAME[base];
+  const v1 = base.replace(/ケ/g, 'ヶ');
+  if (v1 !== base && BYNAME[v1]) return BYNAME[v1];
+  const v2 = base.replace(/ヶ/g, 'ケ');
+  if (v2 !== base && BYNAME[v2]) return BYNAME[v2];
   return [];
 }
 const IADJ = {}, SID2CODE = {};
