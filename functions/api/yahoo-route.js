@@ -145,7 +145,9 @@ export async function onRequestGet(context) {
         name = name.replace(/・[^・]*行$/, '');
       }
       name = name.trim();
-      if (name === '徒歩') legs.push({ walk: true });
+      // '同駅内徒歩' is Yahoo's within-station-complex walk (e.g.
+      // Higashi-Nihombashi -> Bakuroyokucho): a walk leg, not a line.
+      if (name === '徒歩' || name === '同駅内徒歩') legs.push({ walk: true });
       else if (name) legs.push({ name: name });
       else legs.push({});
     }

@@ -345,6 +345,20 @@ function resolveMulti(ride, prevLid) {
   return { candidates: [{ legs: legs, startSid: sidOf(path[0][0], path[0][1]), endSid: sidOf(goal[0], goal[1]) }], pick: 0 };
 }
 let YSTATE = null;
+function extendRideAcrossWalk(ride, farStop, atHead) {
+  const pick = ride.res.candidates[ride.res.pick];
+  const edgeLeg = atHead ? pick.legs[0] : pick.legs[pick.legs.length - 1];
+  const lid = edgeLeg.lid, edgeCode = atHead ? edgeLeg.from : edgeLeg.to;
+  for (const c of byName(farStop.name)) {
+    if (c.lid !== lid || !connectedOn(lid, edgeCode, c.code)) continue;
+    const stops = ride.raw.stops.slice();
+    if (atHead) stops[0] = farStop; else stops[stops.length - 1] = farStop;
+    const raw2 = { stops: stops, hints: ride.raw.hints, fromWalk: ride.raw.fromWalk };
+    const res2 = stops.length > 2 ? resolveMulti(raw2, null) : (resolveSingle(raw2, null) || resolveMulti(raw2, null));
+    if (res2) return { raw: raw2, res: res2 };
+  }
+  return null;
+}
 function resolveAll(parsed) {
   const rawRides = segmentRides(parsed.stops, parsed.legs);
   const rides = [], unresolved = [];
@@ -354,6 +368,30 @@ function resolveAll(parsed) {
     if (res) { rides.push({ raw: r, res: res }); const cl = res.candidates[0].legs; prevLid = cl[cl.length - 1].lid; }
     else unresolved.push(r);
   });
+  // Yahoo models some rail-served points (notably Narita Airport) as a
+  // facility point joined to its station by a "walk" leg, so a route to
+  // the airport ends with a walk from the last station even though the
+  // train itself continues there. segmentRides drops such head/tail
+  // walk segments; when the neighbouring ride's line actually serves
+  // the far station, extend the ride across the walk instead of
+  // silently ending the route one station short (and symmetrically at
+  // the head). Genuine walk transfers are untouched: their far station
+  // is not on the ride's line.
+  const legs = parsed.legs || [], stops = parsed.stops || [];
+  if (rides.length && legs.length && legs[legs.length - 1].walk && stops.length >= 2) {
+    const last = rides[rides.length - 1];
+    if (last.raw.stops[last.raw.stops.length - 1].name === stops[stops.length - 2].name) {
+      const ext = extendRideAcrossWalk(last, stops[stops.length - 1], false);
+      if (ext) rides[rides.length - 1] = ext;
+    }
+  }
+  if (rides.length && legs.length && legs[0].walk && stops.length >= 2) {
+    const first = rides[0];
+    if (first.raw.stops[0].name === stops[1].name) {
+      const ext = extendRideAcrossWalk(first, stops[0], true);
+      if (ext) rides[0] = ext;
+    }
+  }
   return { rides: rides, unresolved: unresolved };
 }
 function ridePick(rr) { return rr.res.candidates[rr.res.pick]; }
