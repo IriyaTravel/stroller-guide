@@ -6,14 +6,24 @@
 // {stops, legs} shape the client-side Yahoo import parser consumes.
 // Only Yahoo hosts are fetched, and the final (post-redirect) host must
 // be transit.yahoo.co.jp.
+//
+// Route selection: a per-route share URL carries mtf=N (N = the route
+// number on Yahoo's result list); Yahoo then embeds exactly that one
+// route in the page, so the URL alone identifies the route. A plain
+// search-result URL (no mtf) embeds several candidate routes and the
+// client lets the user pick. How many candidates are embedded depends
+// on the UA: a desktop UA gets only the first 3, a smartphone UA gets
+// all of them (6 in testing), with identical fields — so fetch with a
+// smartphone UA.
 const ALLOWED_HOSTS = new Set([
   'yahoo.jp',
   'approach.yahoo.co.jp',
   'transit.yahoo.co.jp',
 ]);
 const FETCH_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) ' +
+  'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 ' +
+  'Mobile/15E148 Safari/604.1';
 
 function jsonResponse(status, obj) {
   return new Response(JSON.stringify(obj), {
@@ -82,8 +92,12 @@ export async function onRequestGet(context) {
   if (!resp.ok) return jsonResponse(502, { error: 'upstream status ' + resp.status });
 
   let finalHost = '';
+  let mtf = null;
   try {
-    finalHost = new URL(resp.url).hostname;
+    const fu = new URL(resp.url);
+    finalHost = fu.hostname;
+    const m = fu.searchParams.get('mtf');
+    if (m && /^[1-9]\d*$/.test(m)) mtf = m;
   } catch (e) {
     /* resp.url is always absolute in Workers */
   }
@@ -138,6 +152,10 @@ export async function onRequestGet(context) {
     routes.push({ no: String(i + 1), stops: stops, legs: legs });
   }
   if (!routes.length) return jsonResponse(422, { error: 'no routes' });
+
+  // A share URL with mtf=N embeds only route N: report its real number
+  // instead of the positional "1" so the client labels it correctly.
+  if (mtf !== null && routes.length === 1) routes[0].no = mtf;
 
   return new Response(JSON.stringify({ routes: routes }), {
     headers: {
