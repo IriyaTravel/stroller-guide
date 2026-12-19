@@ -25,8 +25,7 @@
 <input id="q" placeholder="例: 豊洲 / とよす">
 <div id="choices" class="choices"></div>
 <h2>ヤフー乗換案内のルートを貼り付け</h2>
-<p>アプリ版　<span style="white-space:nowrap">①ルートを表示</span>　<span style="white-space:nowrap">②LINE・メールで送るをクリック</span>　<span style="white-space:nowrap">③クリップボードにコピー</span>　<span style="white-space:nowrap">④貼り付け</span></p>
-<p>ブラウザ版　<span style="white-space:nowrap">①ルートを表示</span>　<span style="white-space:nowrap">②「ルートを共有」</span><span style="white-space:nowrap">（スマホは「ルートのURL」）</span><span style="white-space:nowrap">からURLをコピー</span>　<span style="white-space:nowrap">③貼り付け</span></p>
+<p><span style="white-space:nowrap">①ルートを表示</span><br><span style="white-space:nowrap">②ブラウザ版：ルート共有→</span><wbr><span style="white-space:nowrap">URLをコピー</span><br><span style="white-space:nowrap">　アプリ版：共有→コピー</span><br><span style="white-space:nowrap">③貼り付け</span></p>
 <textarea id="yq" rows="6" placeholder="ここに貼り付け"></textarea>
 <button id="ygo" type="button">読み込む</button>
 <div id="yres"></div>
@@ -573,7 +572,7 @@ document.getElementById('ygo').onclick = () => {
     box.innerHTML = '<p>URLからルートを読み込んでいます…</p>';
     const tryUrl = idx => {
       if (idx >= yurls.length) {
-        importFromText(text, box, 'URLからは読み込めませんでした。ルートのページのテキストをコピーして貼り付けても取り込めます。');
+        importFromText(text, box, '読み取りませんでした。有効なURL、テキストではありません。');
         return;
       }
       fetch('api/yahoo-route?url=' + encodeURIComponent(yurls[idx])).then(r => {
@@ -590,7 +589,7 @@ document.getElementById('ygo').onclick = () => {
     tryUrl(0);
     return;
   }
-  importFromText(text, box, '読み取れませんでした。');
+  importFromText(text, box, '読み取りませんでした。有効なURL、テキストではありません。');
 };
 
 </script>
