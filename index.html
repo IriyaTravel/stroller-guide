@@ -193,7 +193,7 @@ function parseWebBlock(bl) {
     while (j < bl.length && WEB_NOISE.has(bl[j])) j++;
     if (j >= bl.length) return [null, j];
     const s = bl[j];
-    if (s === '徒歩') return [{ walk: true }, j + 1];
+    if (s === '徒歩' || s === '同駅内徒歩') return [{ walk: true }, j + 1];
     if (s === '発' || s === '着' || timeArr.test(s)) return [null, i];
     return [{ name: webLegName(s) }, j + 1];
   }
@@ -271,7 +271,45 @@ function walkOnlyOf(parsed) {
   }
   return null;
 }
+// A pasted share text (or one route block) is sometimes duplicated
+// verbatim -- e.g. the same text pasted twice. The join then looks like
+// a leg from the route's last station back to its first, which cannot
+// be connected and blocks the whole import. Detect the duplication
+// structurally and collapse it to a single copy.
+//
+// Detection is deliberately strict so a genuine itinerary is never
+// collapsed: (1) the stop sequence (names AND station/thru kinds) is an
+// exact repetition of a base sequence, two or more times; (2) the leg
+// hints inside each repetition match the first copy exactly; (3) every
+// seam leg (the leg joining one copy to the next) carries no line hint
+// and is not a walk. In a genuine itinerary the seam would be a real
+// ride with its own line hint, while in a verbatim paste it is an
+// artefact of the join (nothing follows the final stop marker of a
+// share text). A genuine round trip never qualifies either: its return
+// half runs in reverse order, so condition (1) fails.
+function dedupeParsed(parsed) {
+  const stops = parsed.stops, legs = parsed.legs;
+  for (let m = 2; m * 2 <= stops.length; m++) {
+    if (stops.length % m !== 0) continue;
+    let ok = true;
+    for (let k = m; k < stops.length && ok; k++) {
+      if (stops[k].name !== stops[k % m].name || stops[k].kind !== stops[k % m].kind) ok = false;
+    }
+    for (let k = m; k < legs.length && ok; k++) {
+      if (k % m === m - 1) continue; // seam leg, checked separately below
+      const a = legs[k] || {}, b = legs[k % m] || {};
+      if ((a.name || '') !== (b.name || '') || !!a.walk !== !!b.walk) ok = false;
+    }
+    for (let s = 1; s * m < stops.length && ok; s++) {
+      const seam = legs[s * m - 1] || {};
+      if (seam.name || seam.walk) ok = false;
+    }
+    if (ok) return { stops: stops.slice(0, m), legs: legs.slice(0, m - 1), no: parsed.no };
+  }
+  return parsed;
+}
 function resolveBlock(parsed) {
+  parsed = dedupeParsed(parsed);
   const r = resolveAll(parsed);
   r.walkOnly = walkOnlyOf(parsed);
   r.no = parsed.no || '1';
@@ -487,15 +525,28 @@ function wireYahoo(box) {
     };
   });
 }
-function yahooUrlOf(text) {
-  const m = (text || '').match(/https?:\/\/[^\s<>"'）」]+/);
-  if (!m) return null;
-  const cand = m[0].replace(/[^!-~]+$/, '');
-  try {
-    const u = new URL(cand);
-    if (u.hostname === 'yahoo.jp' || u.hostname === 'approach.yahoo.co.jp' || u.hostname === 'transit.yahoo.co.jp') return cand;
-  } catch (e) {}
-  return null;
+const YAHOO_HOSTS = ['yahoo.jp', 'approach.yahoo.co.jp', 'transit.yahoo.co.jp'];
+function yahooUrlCandidates(text) {
+  // Collect every Yahoo URL in the paste, in order of appearance, so a
+  // broken first URL does not hide a working one behind it. http:// is
+  // upgraded to https:// (the Function only accepts https). A URL split
+  // by a line break (mail/chat wrapping) is also tried with the break
+  // removed; joined candidates come last, after the URLs as written.
+  const t = text || '';
+  const seen = new Set(), out = [];
+  const push = raw => {
+    let cand = (raw || '').replace(/[^!-~]+$/, '');
+    if (!cand) return;
+    try {
+      const u = new URL(cand);
+      if (!YAHOO_HOSTS.includes(u.hostname)) return;
+      if (u.protocol === 'http:') cand = 'https://' + cand.slice('http://'.length);
+      if (!seen.has(cand)) { seen.add(cand); out.push(cand); }
+    } catch (e) {}
+  };
+  (t.match(/https?:\/\/[^\s<>"'）」]+/g) || []).forEach(push);
+  (t.match(/https?:\/\/[^\s<>"'）」]+(?:\r?\n[^\s<>"'）」]+)+/g) || []).forEach(m => push(m.replace(/\r?\n/g, '')));
+  return out;
 }
 function importFromText(text, box, failMsg) {
   const app = parseYahoo(text);
@@ -516,22 +567,27 @@ function importFromText(text, box, failMsg) {
 document.getElementById('ygo').onclick = () => {
   const text = document.getElementById('yq').value;
   const box = document.getElementById('yres');
-  const yurl = yahooUrlOf(text);
-  if (yurl) {
+  const yurls = yahooUrlCandidates(text);
+  if (yurls.length) {
     YSTATE = null;
     box.innerHTML = '<p>URLからルートを読み込んでいます…</p>';
-    fetch('api/yahoo-route?url=' + encodeURIComponent(yurl)).then(r => {
-      if (!r.ok) throw new Error('fetch');
-      return r.json();
-    }).then(data => {
-      const blocks = (data.routes || []).map(resolveBlock)
-        .filter(b => b.rides.length || b.unresolved.length || b.walkOnly);
-      if (!blocks.length) throw new Error('empty');
-      YSTATE = { blocks: blocks, bpick: 0 };
-      renderYahoo();
-    }).catch(() => {
-      importFromText(text, box, 'URLからは読み込めませんでした。ルートのページのテキストをコピーして貼り付けても取り込めます。');
-    });
+    const tryUrl = idx => {
+      if (idx >= yurls.length) {
+        importFromText(text, box, 'URLからは読み込めませんでした。ルートのページのテキストをコピーして貼り付けても取り込めます。');
+        return;
+      }
+      fetch('api/yahoo-route?url=' + encodeURIComponent(yurls[idx])).then(r => {
+        if (!r.ok) throw new Error('fetch');
+        return r.json();
+      }).then(data => {
+        const blocks = (data.routes || []).map(resolveBlock)
+          .filter(b => b.rides.length || b.unresolved.length || b.walkOnly);
+        if (!blocks.length) throw new Error('empty');
+        YSTATE = { blocks: blocks, bpick: 0 };
+        renderYahoo();
+      }).catch(() => tryUrl(idx + 1));
+    };
+    tryUrl(0);
     return;
   }
   importFromText(text, box, '読み取れませんでした。');
