@@ -96,6 +96,11 @@ Object.keys(ILINES).forEach(lid => {
 function byNameKey(name) {
   return yNorm(name || '').replace(/（[^）]*）$/, '').replace(/\([^)]*\)$/, '').trim();
 }
+function dsName(lid, code) {
+  const sts = ILINES[lid].stations;
+  for (const st of sts) if (st[0] === code) return st[2];
+  return null;
+}
 function byName(name) {
   const base = byNameKey(name);
   if (BYNAME[base]) return BYNAME[base];
@@ -105,11 +110,12 @@ function byName(name) {
   if (v2 !== base && BYNAME[v2]) return BYNAME[v2];
   return [];
 }
-const IADJ = {}, SID2CODE = {};
+const IADJ = {}, SID2CODE = {}, SIDNAME = {};
 Object.keys(ILINES).forEach(lid => {
   const adj = {}, m = {};
   ILINES[lid].stations.forEach(st => {
     m[st[1]] = st[0];
+    if (!(st[1] in SIDNAME)) SIDNAME[st[1]] = st[2];
     adj[st[0]] = new Set();
     if (st[3]) adj[st[0]].add(st[3]);
     if (st[4]) adj[st[0]].add(st[4]);
@@ -265,7 +271,7 @@ function walkOnlyOf(parsed) {
     const lid = Object.keys(ILINES).find(l => ILINES[l].stations.some(st => st[1] === y.sid));
     if (!lid) return null;
     const st = ILINES[lid].stations.find(st => st[1] === y.sid);
-    return { fromName: parsed.stops[0].name, toName: parsed.stops[1].name,
+    return { fromName: dsName(x.lid, x.code) || parsed.stops[0].name, toName: st[2],
              url: ILINES[lid].region + '/' + lid + '/index.html#' + st[0] };
   }
   return null;
@@ -493,12 +499,14 @@ function renderYahoo() {
   rides.forEach((rr, i) => {
     if (i > 0) {
       const kind = connectorKind(rides[i - 1], rr);
-      if (kind === 'walk') html += '<p>↓ ' + rides[i - 1].raw.stops[rides[i - 1].raw.stops.length - 1].name + '駅 → ' + rr.raw.stops[0].name + '駅（徒歩）</p>';
+      if (kind === 'walk') html += '<p>↓ ' + (SIDNAME[ridePick(rides[i - 1]).endSid] || rides[i - 1].raw.stops[rides[i - 1].raw.stops.length - 1].name) + '駅 → ' + (SIDNAME[ridePick(rr).startSid] || rr.raw.stops[0].name) + '駅（徒歩）</p>';
       else if (kind === 'broken') { html += '<p>↓ 乗り換えがつながりません</p>'; broken = true; }
       else html += '<p>↓ 乗り換え</p>';
     }
     const c = ridePick(rr);
-    const from = rr.raw.stops[0].name, to = rr.raw.stops[rr.raw.stops.length - 1].name;
+    const fl = c.legs[0], ll = c.legs[c.legs.length - 1];
+    const from = dsName(fl.lid, fl.from) || rr.raw.stops[0].name;
+    const to = dsName(ll.lid, ll.to) || rr.raw.stops[rr.raw.stops.length - 1].name;
     const label = rr.res.candidates.length > 1
       ? '<select class="yline" data-r="' + i + '">' + rr.res.candidates.map((cc, j) =>
           '<option value="' + j + '"' + (j === rr.res.pick ? ' selected' : '') + '>' + candLabel(cc) + '</option>').join('') + '</select>'
