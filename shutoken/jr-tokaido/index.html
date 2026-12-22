@@ -272,6 +272,16 @@ function boardLines(ride) {
   // entirely.
   const first = ride.segs[0], last = ride.segs[ride.segs.length - 1];
   const info = alightInfo(last.lid, last.to, last.from);
+  if (ride.exp) {
+    // Limited-express ride (reachable only via the Yahoo import):
+    // show the train line alone, in the same form as a normal ride.
+    // The recommended car / door and the free-space paragraph are
+    // properties of the regular fleets and are not shown for an
+    // express; no wording is added for the express itself.
+    const elabel = DATA.all[first.lid].tlabel + (info && info.dir ? '・' + info.dir : '');
+    const etrack = boardTrack(first.lid, first.from, first.to);
+    return etrack != null ? '電車：<strong>' + etrack + '</strong>（' + elabel + '）' : '電車：' + elabel;
+  }
   if (!info || info.car == null) return null;
   const label = DATA.all[first.lid].tlabel + (info.dir ? '・' + info.dir : '');
   // Two-line form (user decision 2026-12-10): line 1 is the train --
@@ -365,6 +375,7 @@ function boardLines(ride) {
   return head + rec(door != null ? carPhrase : carPhrase + '付近');
 }
 function spaceHtml(ride) {
+  if (ride.exp) return null; // limited-express ride: no regular-fleet space data
   // label on its own line; rate groups follow as a bullet list, one line
   // per rate group (user decision). The single-state forms (全号車に
   // スペースあり / スペースなし) stay as one indented line. When the
@@ -503,7 +514,7 @@ function xferCar(lid, code, target, wantLine) {
   const ev = tpl.elevators.find(e => (e.best_for || []).includes(wantLine));
   return ev ? ev.car : null;
 }
-function legStr(h) { return h.lid + ':' + h.from + '-' + h.to + (h.thru ? '~' : ''); }
+function legStr(h) { return h.lid + ':' + h.from + '-' + h.to + (h.thru ? '~' : '') + (h.exp ? '!' : ''); }
 function histPrefix(st) {
   const legs = st.hist.concat([{ lid: DATA.lid, from: st.from, to: st.to }]);
   return legs.map(legStr).join('>') + '>';
@@ -521,6 +532,9 @@ function parsePair(str, codes) {
         if (rest === t) return { from: f, to: t, branch: null };
         if (rest === t + '-exit') return { from: f, to: t, branch: 'exit' };
         if (rest === t + '-xfer') return { from: f, to: t, branch: 'xfer' };
+        if (rest === t + '!') return { from: f, to: t, branch: null, exp: true };
+        if (rest === t + '!-exit') return { from: f, to: t, branch: 'exit', exp: true };
+        if (rest === t + '!-xfer') return { from: f, to: t, branch: 'xfer', exp: true };
       }
       return { from: f, to: null, branch: null };
     }
@@ -533,17 +547,18 @@ function parseHash() {
   const segs = raw.split('>');
   const cur = segs[segs.length - 1];
   const hist = segs.slice(0, -1).map(sg => {
-    let thru = false;
+    let thru = false, exp = false;
+    if (sg.endsWith('!')) { exp = true; sg = sg.slice(0, -1); }
     if (sg.endsWith('~')) { thru = true; sg = sg.slice(0, -1); }
     const i = sg.indexOf(':');
     const lid = i >= 0 ? sg.slice(0, i) : sg;
     const rest = i >= 0 ? sg.slice(i + 1) : '';
     const codes = DATA.all[lid] ? DATA.all[lid].stations.map(s => s.code) : [];
     const p = parsePair(rest, codes);
-    return { lid: lid, from: p.from, to: p.to, thru: thru };
+    return { lid: lid, from: p.from, to: p.to, thru: thru, exp: exp };
   }).filter(h => DATA.all[h.lid] && h.from && h.to);
   const p = parsePair(cur, CODES);
-  return { from: p.from, to: p.to, branch: p.branch, hist: hist };
+  return { from: p.from, to: p.to, branch: p.branch, hist: hist, exp: !!p.exp };
 }
 function stationButtons(exclude, makeHref) {
   return DATA.network.stations.filter(ns => !exclude.includes(ns.code))
@@ -597,6 +612,7 @@ function groupRides(legs) {
   legs.forEach(leg => {
     if (!cur) { cur = { segs: [leg] }; rides.push(cur); }
     else cur.segs.push(leg);
+    if (leg.exp) cur.exp = true;
     if (!leg.thru) cur = null;
   });
   return rides;
@@ -666,7 +682,7 @@ function alightDir(lid, code, from) {
   return p ? p.direction : null;
 }
 function exitHtml(st) {
-  const legs = st.hist.concat([{ lid: DATA.lid, from: st.from, to: st.to, thru: false }]);
+  const legs = st.hist.concat([{ lid: DATA.lid, from: st.from, to: st.to, thru: false, exp: !!st.exp }]);
   const rides = groupRides(legs);
   let sum = '<h2 class="sumband">経路</h2>';
   rides.forEach((ride, ri) => {
@@ -686,7 +702,7 @@ function exitHtml(st) {
       thruNote = '（' + notes.join('、') + '）';
     }
     let boardNote = '';
-    if (ri > 0) {
+    if (ri > 0 && !ride.exp) {
       const prevLast = rides[ri - 1].segs[rides[ri - 1].segs.length - 1];
       if (nameIn(first.lid, first.from) === nameIn(prevLast.lid, prevLast.to)) {
         const xc2 = xferCar(first.lid, first.from, first.to, prevLast.lid);
